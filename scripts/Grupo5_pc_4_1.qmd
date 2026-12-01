@@ -1,0 +1,265 @@
+---
+title: "Análisis de conglomerados en pacientes con tiroides"
+author:
+  - "ANGELO JEREMY HUAMANI HERNANDEZ"
+  - "ANYELI MARIA PERALTA REYES"
+  - "HUMBERTO MITCHEL BARDALES JORGES"
+  - "KAREM JULLIET SANDOVAL ROJAS"
+  - "MIRYAM AIDDE PALOMINO RAMIREZ"
+format: html
+editor: visual
+
+---
+
+## CARGAR LAS LIBRERÍAS
+
+Primero cargamos los paquetes utilizados en clase.
+
+```{r}
+library(factoextra)
+library(cluster)
+library(here)
+library(rio)
+library(tidyverse)
+```
+
+## IMPORTAR BASE DE DATOS
+
+Importamos el archivo tiroides.csv desde la carpeta data.
+
+```{r}
+data_tiroides <- import(here("data", "tiroides.csv"))
+
+head(data_tiroides)
+
+dim(data_tiroides)
+
+str(data_tiroides)
+```
+
+La base contiene 383 pacientes y 17 variables. Para este ejercicio vamos a trabajar con algunas variables que nos ayuden a comparar a los pacientes.
+
+## SELECCIÓN DE VARIABLES
+
+Seleccionamos la edad, género, focalidad y las categorías T y N. La recurrencia la dejamos aparte porque queremos utilizarla al final para comparar los grupos.
+
+```{r}
+datos <- data_tiroides |>
+  select(Edad, Genero, Focalidad, T, N, Recurrencia) |>
+  mutate(
+    Genero = as.factor(Genero),
+    Focalidad = as.factor(Focalidad),
+    T = as.factor(T),
+    N = as.factor(N)
+  ) |>
+  drop_na()
+
+head(datos)
+
+dim(datos)
+```
+
+## CÁLCULO DE DISTANCIAS
+
+Como tenemos una variable numérica y otras categóricas, utilizamos la distancia de Gower. Esto nos permite comparar a los pacientes tomando en cuenta los diferentes tipos de variables.
+
+```{r}
+datos_cluster <- datos |>
+  select(-Recurrencia)
+
+distancia <- daisy(
+  datos_cluster,
+  metric = "gower"
+)
+
+summary(as.vector(distancia))
+```
+
+## AGRUPAMIENTO JERÁRQUICO
+
+Ahora agrupamos a los pacientes según sus semejanzas. Utilizamos la función `hclust()`, como se explicó en clase.
+
+```{r}
+arbol <- hclust(
+  distancia,
+  method = "average"
+)
+
+plot(
+  arbol,
+  labels = FALSE,
+  main = "Agrupamiento jerárquico de pacientes",
+  xlab = "Pacientes",
+  ylab = "Distancia"
+)
+```
+
+## DENDROGRAMA CON TRES GRUPOS
+
+Para esta práctica decidimos trabajar con tres conglomerados. El gráfico nos permite observar cómo se van agrupando los pacientes.
+
+```{r}
+fviz_dend(
+  arbol,
+  k = 3,
+  show_labels = FALSE,
+  rect = TRUE,
+  k_colors = c("#66876D", "#B88750", "#A85B4D")
+)
+```
+
+En el dendrograma podemos observar cómo los pacientes se agrupan de acuerdo con sus características.
+
+Los tres grupos representan pacientes que comparten ciertas semejanzas. El número asignado a cada grupo solo sirve para identificarlos.
+
+# b. Documentación de la interpretación de los resultados
+
+## CANTIDAD DE PACIENTES POR GRUPO
+
+Primero revisamos cuántos pacientes quedaron en cada conglomerado.
+
+```{r}
+datos$Grupo <- as.factor(
+  cutree(arbol, k = 3)
+)
+
+table(datos$Grupo)
+```
+
+También presentamos los resultados mediante una tabla.
+
+```{r}
+tabla_grupos <- datos |>
+  count(Grupo) |>
+  mutate(
+    Porcentaje = round(n / sum(n) * 100, 1)
+  )
+
+tabla_grupos
+```
+
+### Interpretación
+
+Al aplicar el agrupamiento jerárquico se formaron tres grupos de pacientes.
+
+Observamos que los grupos no tienen la misma cantidad de pacientes. Esto ocurre porque el programa los organiza según las características que tienen en común.
+
+## CARACTERÍSTICAS DE LOS GRUPOS
+
+Calculamos la edad promedio y los porcentajes de algunas características para conocer mejor a cada conglomerado.
+
+```{r}
+resumen_grupos <- datos |>
+  group_by(Grupo) |>
+  summarise(
+    Pacientes = n(),
+    Edad_promedio = round(mean(Edad), 1),
+    Mujeres = round(mean(Genero == "Femenino") * 100, 1),
+    Multifocal = round(mean(Focalidad == "Multifocal") * 100, 1),
+    T3_T4 = round(mean(grepl("^T[34]", T)) * 100, 1),
+    N1 = round(mean(N != "N0") * 100, 1),
+    .groups = "drop"
+  )
+
+resumen_grupos
+```
+
+También revisamos la distribución de la focalidad en cada grupo.
+
+```{r}
+table(datos$Grupo, datos$Focalidad)
+```
+
+### Interpretación
+
+Al revisar los resultados encontramos diferencias entre los conglomerados.
+
+Un grupo reúne principalmente a pacientes con focalidad unifocal, mientras que los otros presentan mayor cantidad de pacientes con focalidad multifocal.
+
+También podemos observar diferencias en la edad y en las categorías T y N.
+
+Esto nos indica que el método permitió encontrar grupos con distintas características dentro de la base de datos.
+
+## RECURRENCIA SEGÚN EL GRUPO
+
+Después comparamos la recurrencia en los grupos que se formaron.
+
+La recurrencia no fue utilizada para crear los conglomerados, sino para revisar los resultados de cada uno.
+
+```{r}
+tabla_recurrencia <- datos |>
+  group_by(Grupo) |>
+  summarise(
+    Pacientes = n(),
+    Recurrencia = sum(Recurrencia == "Sí"),
+    Porcentaje = round(Recurrencia / Pacientes * 100, 1),
+    .groups = "drop"
+  )
+
+tabla_recurrencia
+```
+
+## GRÁFICO DE RECURRENCIA
+
+Con este gráfico podemos comparar el porcentaje de pacientes que presentaron recurrencia en cada conglomerado.
+
+```{r}
+ggplot(
+  tabla_recurrencia,
+  aes(x = Grupo, y = Porcentaje, fill = Grupo)
+) +
+  geom_col(width = 0.6) +
+  geom_text(
+    aes(label = paste0(Porcentaje, "%")),
+    vjust = -0.5
+  ) +
+  scale_fill_manual(
+    values = c("#66876D", "#B88750", "#A85B4D")
+  ) +
+  expand_limits(y = 100) +
+  labs(
+    title = "Recurrencia según conglomerado",
+    x = "Grupo",
+    y = "Porcentaje de recurrencia"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(
+      color = "black",
+      face = "bold"
+    )
+  )
+```
+
+### Interpretación
+
+Al comparar los grupos podemos observar que el porcentaje de recurrencia no es igual en todos los conglomerados.
+
+El grupo donde se concentran más pacientes con categorías T y N avanzadas presenta una mayor proporción de recurrencia.
+
+En cambio, el grupo donde predominan los pacientes con focalidad unifocal presenta un porcentaje menor.
+
+Estos resultados nos permiten observar diferencias entre los pacientes, pero no significan que el agrupamiento pueda predecir por sí solo la recurrencia.
+
+## INTERPRETACIÓN GENERAL
+
+Con este trabajo pudimos aplicar el agrupamiento jerárquico a la base de datos de tiroides.
+
+Utilizamos cinco variables para formar los grupos: edad, género, focalidad, T y N.
+
+El programa nos permitió identificar tres conglomerados de pacientes con características diferentes.
+
+Al revisar las tablas observamos que los grupos se diferencian principalmente por la focalidad y las categorías T y N. También encontramos diferencias en el porcentaje de recurrencia.
+
+Consideramos que esta técnica es útil porque nos ayuda a ordenar la información de los pacientes y encontrar semejanzas que no se observan fácilmente al revisar toda la base de datos.
+
+## CONCLUSIONES
+
+1.  Aplicamos el análisis de conglomerados mediante el método jerárquico utilizando la base de datos de tiroides.
+
+2.  Seleccionamos cinco variables para comparar a los pacientes: edad, género, focalidad, T y N.
+
+3.  Se formaron tres conglomerados con diferentes características.
+
+4.  Encontramos diferencias en la focalidad y en las categorías T y N de los pacientes.

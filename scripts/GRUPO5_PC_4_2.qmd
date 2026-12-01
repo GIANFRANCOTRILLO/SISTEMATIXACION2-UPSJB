@@ -1,0 +1,306 @@
+---
+title: "Imputación de datos usando MICE - Tiroides"
+author:
+  - "ANGELO JEREMY HUAMANI HERNANDEZ"
+  - "ANYELI MARIA PERALTA REYES"
+  - "HUMBERTO MITCHEL BARDALES JORGES"
+  - "KAREM JULLIET SANDOVAL ROJAS"
+  - "MIRYAM AIDDE PALOMINO RAMIREZ"
+format: html
+editor: visual
+---
+
+## CARGAR LOS PAQUETES
+
+Cargamos los paquetes que utiliza el profesor para revisar los datos, realizar la imputación y presentar los resultados.
+
+```{r}
+library(mice)
+library(tidyverse)
+library(here)
+library(rio)
+library(ggmice)
+library(gtsummary)
+```
+
+## IMPORTAR BASE DE DATOS
+
+Primero importamos la base de datos desde la carpeta `data` del proyecto.
+
+```{r}
+data_tiroides <- import(here("data", "tiroides.csv"))
+
+head(data_tiroides)
+
+dim(data_tiroides)
+
+str(data_tiroides)
+```
+
+La base de datos contiene 383 pacientes y 17 variables.
+
+## REVISAR LOS VALORES PERDIDOS
+
+Utilizamos `is.na()` para comprobar cuántos valores faltantes tiene cada variable.
+
+```{r}
+colSums(is.na(data_tiroides))
+
+sum(is.na(data_tiroides))
+```
+
+El resultado es cero: ninguna de las variables de la base original tiene datos perdidos.
+
+## PREPARAR LOS DATOS PARA LA PRÁCTICA
+
+Seleccionamos cinco variables: edad, género, fumador, focalidad y recurrencia. Convertimos las variables categóricas en factores.
+
+```{r}
+datos <- data_tiroides |>
+  select(Edad, Genero, Fumador, Focalidad, Recurrencia) |>
+  mutate(
+    Genero = as.factor(Genero),
+    Fumador = as.factor(Fumador),
+    Focalidad = as.factor(Focalidad),
+    Recurrencia = as.factor(Recurrencia)
+  )
+
+head(datos)
+```
+
+Para practicar MICE, creamos valores faltantes de manera artificial en una copia. Dejamos 20 edades y 20 valores de focalidad como `NA`. Estas filas son distintas, así que habrá 40 datos faltantes en total.
+
+```{r}
+set.seed(14)
+
+datos_practica <- datos
+
+filas_edad <- sample(seq_len(nrow(datos_practica)), 20)
+
+filas_focalidad <- sample(
+  setdiff(seq_len(nrow(datos_practica)), filas_edad),
+  20
+)
+
+datos_practica$Edad[filas_edad] <- NA
+
+datos_practica$Focalidad[filas_focalidad] <- NA
+
+colSums(is.na(datos_practica))
+
+sum(is.na(datos_practica))
+```
+
+**Interpretación:** ahora tenemos 20 datos faltantes en edad y 20 en focalidad. Esto se hizo solo para aprender el procedimiento; no son datos que faltaban en el archivo original.
+
+## GRÁFICO DE DATOS FALTANTES
+
+Utilizamos `plot_pattern()` del paquete `ggmice` para visualizar en qué variables aparecen los datos perdidos.
+
+```{r}
+datos_practica |>
+  ggmice::plot_pattern(
+    square = TRUE,
+    rotate = TRUE
+  )
+```
+
+El gráfico permite observar qué partes de la tabla están completas y cuáles quedaron con valores faltantes.
+
+## COMPARACIÓN DE LOS PACIENTES
+
+También hacemos una tabla para comparar algunas características de los pacientes según tengan o no un dato faltante en edad.
+
+```{r}
+tabla_faltantes <- datos_practica |>
+  mutate(
+    Falta_edad = if_else(
+      is.na(Edad),
+      "Con dato faltante",
+      "Sin dato faltante"
+    )
+  ) |>
+  select(
+    Falta_edad,
+    Genero,
+    Fumador,
+    Focalidad,
+    Recurrencia
+  ) |>
+  tbl_summary(by = Falta_edad) |>
+  bold_labels()
+
+tabla_faltantes
+```
+
+Como los espacios vacíos se eligieron al azar para la práctica, esta tabla sirve principalmente para conocer cómo se comparan los registros antes de imputar.
+
+## APLICACIÓN DE MICE
+
+Ahora aplicamos MICE para completar los valores faltantes. Usamos `pmm` para edad, porque es numérica, y `logreg` para focalidad, porque tiene dos categorías.
+
+Las otras variables ayudan a estimar los datos, pero no necesitan ser imputadas porque están completas.
+
+```{r}
+metodos <- mice::make.method(datos_practica)
+
+metodos[] <- ""
+
+metodos["Edad"] <- "pmm"
+
+metodos["Focalidad"] <- "logreg"
+
+metodos
+```
+
+Siguiendo el ejemplo del profesor, realizamos 20 imputaciones.
+
+```{r}
+data_imputada <- mice(
+  datos_practica,
+  m = 20,
+  method = metodos,
+  maxit = 20,
+  seed = 3,
+  printFlag = FALSE
+)
+
+data_imputada
+```
+
+**Interpretación:** MICE crea 20 versiones de los datos completados. Esto permite considerar la incertidumbre sobre los valores que estaban vacíos, en vez de reemplazarlos con un solo promedio.
+
+# b. Documentación de la exploración de los datos imputados usando MICE
+
+## EXPLORACIÓN DE LA EDAD IMPUTADA
+
+Utilizamos `ggmice()` para comparar los valores observados de edad con los valores de las imputaciones.
+
+```{r}
+ggmice(
+  data_imputada,
+  aes(x = .imp, y = Edad)
+) +
+  geom_jitter(
+    height = 0,
+    width = 0.25,
+    alpha = 0.4
+  ) +
+  geom_boxplot(
+    width = 0.5,
+    alpha = 0.5,
+    outlier.shape = NA
+  ) +
+  labs(
+    title = "Comparación de la edad observada e imputada",
+    x = "Número de imputación",
+    y = "Edad (años)"
+  ) +
+  theme_minimal()
+```
+
+### Interpretación
+
+En el gráfico comparamos cómo se distribuye la edad original con las 20 imputaciones. Nos sirve para revisar si los valores estimados son razonables y si mantienen una distribución parecida a la de los pacientes registrados.
+
+## OBTENER UNA BASE COMPLETADA
+
+Utilizamos `complete()` para extraer la primera de las 20 bases imputadas y revisar si todavía quedan espacios vacíos.
+
+```{r}
+datos_completos <- mice::complete(data_imputada, 1)
+
+head(datos_completos)
+
+colSums(is.na(datos_completos))
+```
+
+En esta primera base completada ya no deberían quedar datos faltantes en las variables que imputamos.
+
+## COMPARACIÓN DE LA EDAD
+
+Calculamos la edad promedio antes de crear los espacios vacíos, durante la práctica y después de la primera imputación.
+
+```{r}
+comparacion_edad <- tibble(
+  Datos = c(
+    "Base original",
+    "Base con valores faltantes",
+    "Primera base imputada"
+  ),
+  Edad_promedio = c(
+    mean(datos$Edad),
+    mean(datos_practica$Edad, na.rm = TRUE),
+    mean(datos_completos$Edad)
+  )
+)
+
+comparacion_edad
+```
+
+### Interpretación
+
+Esta tabla nos permite ver si el promedio de edad cambió mucho al completar los registros. Como tenemos la base original, podemos compararla con la primera imputación y evaluar qué tan cercano quedó el resultado.
+
+## COMPARACIÓN DE LA FOCALIDAD
+
+Revisamos los porcentajes de las categorías unifocal y multifocal antes y después de la imputación.
+
+```{r}
+prop.table(
+  table(datos_practica$Focalidad)
+) * 100
+
+prop.table(
+  table(datos_completos$Focalidad)
+) * 100
+```
+
+### Interpretación
+
+Con estas tablas podemos comparar la proporción de pacientes con focalidad unifocal y multifocal. La idea es comprobar que la imputación no produzca cambios demasiado grandes en la distribución de esta variable.
+
+## REVISAR LAS 20 IMPUTACIONES
+
+El profesor también utiliza el formato largo para explorar las distintas versiones de la base imputada.
+
+```{r}
+data_imputada_l <- mice::complete(
+  data_imputada,
+  "long",
+  include = TRUE
+)
+
+data_imputada_l <- data_imputada_l |>
+  mutate(
+    imputed = factor(
+      .imp > 0,
+      levels = c(FALSE, TRUE),
+      labels = c("Original", "Imputado")
+    )
+  )
+
+prop.table(
+  table(
+    data_imputada_l$Focalidad,
+    data_imputada_l$imputed
+  ),
+  margin = 2
+)
+```
+
+### Interpretación
+
+Esta tabla compara los porcentajes de focalidad del conjunto original con los de las bases imputadas. Así podemos revisar la distribución de una variable categórica después de aplicar MICE.
+
+## CONCLUSIONES
+
+1.  Se revisó la base `tiroides.csv` y se comprobó que no presenta valores faltantes.
+
+2.  Para practicar se crearon 40 valores faltantes en una copia de los datos: 20 en edad y 20 en focalidad.
+
+3.  Se aplicó el paquete MICE utilizando 20 imputaciones, con los métodos `pmm` y `logreg`.
+
+4.  Se exploraron los datos imputados mediante gráficos y tablas para comparar sus distribuciones.
+
+5.  La práctica permitió comprender cómo se utiliza MICE para trabajar con datos incompletos, sin modificar el archivo original.

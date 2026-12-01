@@ -1,0 +1,553 @@
+---
+title: "Tiroides: Análisis univariado y multivariado"
+author:
+  - "ANGELO JEREMY HUAMANI HERNANDEZ"
+  - "ANYELI MARIA PERALTA REYES"
+  - "HUMBERTO MITCHEL BARDALES JORGES"
+  - "KAREM JULLIET SANDOVAL ROJAS"
+  - "MIRYAM AIDDE PALOMINO RAMIREZ"
+format: html
+editor: visual
+---
+
+# Actividad Analis univariado y multivariado
+
+## CARGAR LOS PAQUETES
+
+```{r}
+library(tidyverse)
+library(here)
+library(rio)
+library(gtsummary)
+library(car)
+library(survival)
+library(performance)
+```
+
+```{r}
+theme_gtsummary_language(language = "es")
+theme_gtsummary_journal(journal = "jama")
+```
+
+## IMPORTAR BASE DE DATOS
+
+```{r}
+data_tiroides <- import(here("data", "tiroides.csv"))
+
+head(data_tiroides)
+
+str(data_tiroides)
+```
+
+# a. Documentación del análisis univariado y multivariado
+
+## Descripción de la base de datos
+
+La base de datos contiene información de 383 pacientes con enfermedad tiroidea y 17 variables relacionadas con sus características demográficas, antecedentes y condiciones clínicas.
+
+El objetivo del presente análisis es identificar los factores asociados a la recurrencia de la enfermedad tiroidea.
+
+Se utiliza la regresión logística binaria debido a que la variable dependiente Recurrencia presenta dos categorías: Sí y No.
+
+## Variables seleccionadas
+
+Para el desarrollo del análisis se consideran las siguientes variables:
+
+| Variable         | Descripción                         |
+|:-----------------|:------------------------------------|
+| Recurrencia      | Presencia o ausencia de recurrencia |
+| Edad             | Edad del paciente en años           |
+| Genero           | Género del paciente                 |
+| Fumador          | Condición de fumador                |
+| Historia_Fumador | Antecedente de tabaquismo           |
+| Focalidad        | Unifocal o multifocal               |
+
+Se seleccionan estas variables para realizar un modelo de regresión sencillo y estudiar su asociación con la recurrencia.
+
+## Preparación de la base de datos
+
+Antes de realizar el análisis se establecen las categorías de referencia de las variables categóricas.
+
+```{r}
+data_tiroides_1 <- data_tiroides |>
+  select(
+    Recurrencia,
+    Edad,
+    Genero,
+    Fumador,
+    Historia_Fumador,
+    Focalidad
+  ) |>
+  mutate(
+    Recurrencia = relevel(
+      as.factor(Recurrencia), ref = "No"
+    ),
+    Genero = relevel(
+      as.factor(Genero), ref = "Femenino"
+    ),
+    Fumador = relevel(
+      as.factor(Fumador), ref = "No"
+    ),
+    Historia_Fumador = relevel(
+      as.factor(Historia_Fumador), ref = "No"
+    ),
+    Focalidad = relevel(
+      as.factor(Focalidad), ref = "Unifocal"
+    )
+  ) |>
+  na.omit()
+
+head(data_tiroides_1)
+```
+
+## Frecuencia absoluta de recurrencia
+
+```{r}
+table(data_tiroides_1$Recurrencia)
+```
+
+## Frecuencia relativa de recurrencia
+
+```{r}
+prop.table(
+  table(data_tiroides_1$Recurrencia)
+) * 100
+```
+
+De los 383 pacientes analizados, 108 presentaron recurrencia, representando el 28,20 %. Por otro lado, 275 pacientes no presentaron recurrencia, representando el 71,80 %.
+
+## Gráfico de recurrencia
+
+```{r}
+data_tiroides_1 |>
+  ggplot(
+    aes(
+      x = Recurrencia,
+      fill = Recurrencia
+    )
+  ) +
+  geom_bar(width = 0.6) +
+  geom_text(
+    stat = "count",
+    aes(label = after_stat(count)),
+    vjust = -0.5
+  ) +
+  scale_fill_manual(
+    values = c(
+      "No" = "darkseagreen3",
+      "Sí" = "indianred3"
+    )
+  ) +
+  labs(
+    title = "Recurrencia de la enfermedad tiroidea",
+    x = "Recurrencia",
+    y = "Número de pacientes"
+  ) +
+  expand_limits(y = 310) +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(
+      face = "bold",
+      color = "black"
+    )
+  )
+```
+
+## Tabla descriptiva según recurrencia
+
+Se presenta una tabla descriptiva de las características de los pacientes según la presencia o ausencia de recurrencia.
+
+```{r}
+data_tiroides_1 |>
+  tbl_summary(
+    by = Recurrencia,
+    label = list(
+      Edad ~ "Edad (años)",
+      Genero ~ "Género",
+      Fumador ~ "Fumador",
+      Historia_Fumador ~ "Historia de tabaquismo",
+      Focalidad ~ "Focalidad"
+    )
+  ) |>
+  add_overall() |>
+  bold_labels()
+```
+
+## Análisis univariado
+
+El análisis univariado permite evaluar la asociación entre cada variable independiente y la recurrencia de manera individual, sin considerar las demás variables.
+
+Se utiliza la función tbl_uvregression() para obtener los odds ratios no ajustados, los intervalos de confianza del 95 % y los valores p.
+
+```{r}
+tabla_reg_log_univ <- data_tiroides_1 |>
+  tbl_uvregression(
+    include = c(
+      Edad,
+      Genero,
+      Fumador,
+      Historia_Fumador,
+      Focalidad
+    ),
+    y = Recurrencia,
+    method = glm,
+    method.args = list(family = binomial),
+    exponentiate = TRUE,
+    conf.int = TRUE,
+    hide_n = TRUE,
+    add_estimate_to_reference_rows = FALSE,
+    pvalue_fun = ~ style_pvalue(.x, digits = 3),
+    estimate_fun = ~ style_number(.x, digits = 3),
+    label = list(
+      Edad ~ "Edad (años)",
+      Genero ~ "Género",
+      Fumador ~ "Fumador",
+      Historia_Fumador ~ "Historia de tabaquismo",
+      Focalidad ~ "Focalidad"
+    )
+  ) |>
+  bold_labels() |>
+  bold_p(t = 0.05) |>
+  modify_header(
+    estimate = "**OR no ajustado**",
+    p.value = "**Valor P**"
+  )
+```
+
+```{r}
+tabla_reg_log_univ
+```
+
+### Interpretación inicial
+
+En el análisis univariado, las cinco variables seleccionadas presentaron valores p menores que 0,05.
+
+Esto indica que existe evidencia estadística de asociación individual entre estas variables y la recurrencia.
+
+Sin embargo, estos resultados deben complementarse con el análisis multivariado para considerar simultáneamente las demás variables.
+
+## Análisis multivariado
+
+El análisis multivariado permite evaluar la asociación de varias variables independientes con la recurrencia de la enfermedad tiroidea.
+
+Para seleccionar las variables del modelo se utilizan tres métodos:
+
+- Eliminación hacia atrás (Backward).
+- Selección hacia adelante (Forward).
+- Selección paso a paso (Stepwise).
+
+### Paso 1. Ajuste del modelo inicial
+
+Se construye un modelo de regresión logística binaria que incluye todas las variables seleccionadas.
+
+```{r}
+var_modelo <- glm(
+  Recurrencia ~ Edad +
+    Genero +
+    Fumador +
+    Historia_Fumador +
+    Focalidad,
+  data = data_tiroides_1,
+  family = binomial(link = "logit")
+)
+```
+
+```{r}
+summary(var_modelo)
+```
+
+### Paso 2a. Eliminación hacia atrás (Backward)
+
+Este método comienza con todas las variables y elimina aquellas cuya exclusión permite reducir el AIC.
+
+```{r}
+multi_backward <- var_modelo |>
+  step(
+    direction = "backward",
+    trace = FALSE
+  )
+```
+
+### Paso 2b. Selección hacia adelante (Forward)
+
+Este método comienza con un modelo sin predictores y agrega las variables que permiten mejorar el AIC.
+
+```{r}
+modelo_nulo <- glm(
+  Recurrencia ~ 1,
+  data = data_tiroides_1,
+  family = binomial(link = "logit")
+)
+
+multi_forward <- modelo_nulo |>
+  step(
+    scope = formula(var_modelo),
+    direction = "forward",
+    trace = FALSE
+  )
+```
+
+### Paso 2c. Selección paso a paso (Stepwise)
+
+Este método permite agregar o eliminar variables durante la construcción del modelo.
+
+```{r}
+multi_stepwise <- var_modelo |>
+  step(
+    direction = "both",
+    trace = FALSE
+  )
+```
+
+### Paso 3. Resultados de los modelos
+
+**Modelo Backward**
+
+```{r}
+summary(multi_backward)
+```
+
+**Modelo Forward**
+
+```{r}
+summary(multi_forward)
+```
+
+**Modelo Stepwise**
+
+```{r}
+summary(multi_stepwise)
+```
+
+## Comparación de los modelos mediante AIC
+
+El criterio de información de Akaike permite comparar los modelos de regresión considerando su ajuste y complejidad.
+
+```{r}
+AIC(
+  var_modelo,
+  multi_backward,
+  multi_forward,
+  multi_stepwise
+)
+```
+
+### Resultados
+
+| Modelo         |    AIC |
+|:---------------|-------:|
+| Modelo inicial | 374,57 |
+| Backward       | 374,28 |
+| Forward        | 374,28 |
+| Stepwise       | 374,28 |
+
+Los tres métodos de selección obtuvieron el mismo valor de AIC, ligeramente inferior al del modelo inicial.
+
+Se selecciona el modelo obtenido mediante Backward, debido a que conserva menos variables y presenta un AIC de 374,28.
+
+La diferencia de AIC es pequeña, por lo que no se puede afirmar que el modelo reducido sea claramente superior al modelo inicial.
+
+## Evaluación de colinealidad
+
+Se utiliza la función check_collinearity() para evaluar la multicolinealidad entre las variables independientes seleccionadas en cada modelo.
+
+```{r}
+performance::check_collinearity(
+  multi_backward,
+  ci = NULL
+)
+```
+
+```{r}
+performance::check_collinearity(
+  multi_forward,
+  ci = NULL
+)
+```
+
+```{r}
+performance::check_collinearity(
+  multi_stepwise,
+  ci = NULL
+)
+```
+
+Los valores del factor de inflación de la varianza (VIF) son cercanos a 1.
+
+Por lo tanto, no se identifican problemas importantes de multicolinealidad entre las variables seleccionadas.
+
+## Modelo final
+
+Después de comparar los modelos mediante el AIC y evaluar la colinealidad, se seleccionan las siguientes variables:
+
+- Edad.
+- Género.
+- Historia de tabaquismo.
+- Focalidad.
+
+```{r}
+modelo_final <- glm(
+  Recurrencia ~ Edad +
+    Genero +
+    Historia_Fumador +
+    Focalidad,
+  family = binomial(link = "logit"),
+  data = data_tiroides_1
+)
+
+summary(modelo_final)
+```
+
+# b. Reporte e interpretación de los resultados de regresión
+
+## Tabla del análisis univariado
+
+```{r}
+tabla_univ <- tabla_reg_log_univ |>
+  modify_header(
+    estimate = "**OR**",
+    p.value = "**Valor P**"
+  )
+
+tabla_univ
+```
+
+## Tabla del análisis multivariado
+
+Se utiliza la función tbl_regression() para obtener los odds ratios ajustados de las variables incluidas en el modelo final.
+
+```{r}
+tabla_multi <- modelo_final |>
+  tbl_regression(
+    exponentiate = TRUE,
+    conf.int = TRUE,
+    pvalue_fun = ~ style_pvalue(.x, digits = 3),
+    estimate_fun = ~ style_number(.x, digits = 3),
+    label = list(
+      Edad ~ "Edad (años)",
+      Genero ~ "Género",
+      Historia_Fumador ~ "Historia de tabaquismo",
+      Focalidad ~ "Focalidad"
+    )
+  ) |>
+  bold_labels() |>
+  bold_p(t = 0.05) |>
+  modify_header(
+    estimate = "**OR**",
+    p.value = "**Valor P**"
+  )
+```
+
+```{r}
+tabla_multi
+```
+
+## Tabla final de regresión univariada y multivariada
+
+Se utiliza la función tbl_merge() para presentar en una misma tabla los resultados del análisis no ajustado y del análisis ajustado.
+
+```{r}
+tabla_final <- tbl_merge(
+  list(
+    tabla_univ,
+    tabla_multi
+  ),
+  tab_spanner = c(
+    "**Univariado**",
+    "**Multivariado**"
+  )
+)
+```
+
+```{r}
+tabla_final
+```
+
+## Interpretación del análisis univariado
+
+**Edad:** presentó un OR de 1,038 y un valor p menor que 0,001. Por cada año adicional de edad, las odds estimadas de recurrencia aumentan aproximadamente un 3,8 %. La asociación es estadísticamente significativa.
+
+**Género:** los pacientes de género masculino presentaron un OR de 5,398 y un valor p menor que 0,001. Esto significa que presentan aproximadamente 5,40 veces las odds de recurrencia en comparación con las pacientes de género femenino.
+
+**Fumador:** presentó un OR de 7,123 y un valor p menor que 0,001. Los pacientes fumadores presentan mayores odds estimadas de recurrencia que los no fumadores.
+
+**Historia de tabaquismo:** presentó un OR de 2,777 y un valor p de 0,010. Existe una asociación estadísticamente significativa entre el antecedente de tabaquismo y la recurrencia.
+
+**Focalidad:** los pacientes con focalidad multifocal presentaron un OR de 5,833 y un valor p menor que 0,001. Esto indica que presentan aproximadamente 5,83 veces las odds de recurrencia respecto a los pacientes con focalidad unifocal.
+
+## Interpretación del análisis multivariado
+
+### Edad
+
+La edad presentó un OR ajustado de 1,024 y un valor p de 0,006 aproximadamente.
+
+Por cada año adicional de edad, las odds estimadas de recurrencia aumentan aproximadamente un 2,4 %, manteniendo constantes las demás variables del modelo.
+
+La asociación es estadísticamente significativa.
+
+### Género
+
+El género masculino presentó un OR ajustado de 3,733 y un valor p menor que 0,001.
+
+Los pacientes de género masculino presentan aproximadamente 3,73 veces las odds de recurrencia en comparación con las pacientes de género femenino, después de ajustar por edad, historia de tabaquismo y focalidad.
+
+La asociación es estadísticamente significativa.
+
+### Historia de tabaquismo
+
+La historia de tabaquismo presentó un OR ajustado de 2,216 y un valor p de 0,110.
+
+Los pacientes con antecedentes de tabaquismo presentan mayores odds estimadas de recurrencia.
+
+Sin embargo, como el valor p es mayor que 0,05, no se encontró evidencia estadística suficiente de asociación después del ajuste.
+
+Esta variable permanece en el modelo final debido al criterio de selección mediante AIC.
+
+### Focalidad
+
+La focalidad multifocal presentó un OR ajustado de 4,737 y un valor p menor que 0,001.
+
+Los pacientes con focalidad multifocal presentan aproximadamente 4,74 veces las odds de recurrencia en comparación con los pacientes con focalidad unifocal, manteniendo constantes las demás variables del modelo.
+
+La asociación es estadísticamente significativa.
+
+### Condición de fumador
+
+La variable Fumador presentó una asociación significativa en el análisis univariado, pero no fue seleccionada en el modelo final mediante el criterio de información de Akaike.
+
+Esto no significa que el tabaquismo carezca de importancia clínica.
+
+## Resumen de resultados
+
+| Variable               | OR no ajustado | OR ajustado | Valor p ajustado |
+|:-----------------------|---------------:|------------:|-----------------:|
+| Edad                   |          1,038 |       1,024 |            0,006 |
+| Género masculino       |          5,398 |       3,733 |         \< 0,001 |
+| Fumador                |          7,123 |           — |                — |
+| Historia de tabaquismo |          2,777 |       2,216 |            0,110 |
+| Focalidad multifocal   |          5,833 |       4,737 |         \< 0,001 |
+
+Los resultados muestran que la edad, el género masculino y la focalidad multifocal mantienen una asociación estadísticamente significativa con la recurrencia después del ajuste.
+
+La historia de tabaquismo no presentó una asociación estadísticamente significativa en el modelo final.
+
+Los odds ratios representan razones de odds y no cambios directos en la probabilidad de recurrencia.
+
+## CONCLUSIONES
+
+- Se aplicó la regresión logística univariada y multivariada a la base de datos de tiroides.
+
+- De los 383 pacientes analizados, 108 presentaron recurrencia, representando el 28,20 %.
+
+- Las cinco variables estudiadas presentaron asociaciones estadísticamente significativas en el análisis univariado.
+
+- Los métodos Backward, Forward y Stepwise permitieron seleccionar un modelo con un AIC de 374,28.
+
+- El modelo final estuvo conformado por edad, género, historia de tabaquismo y focalidad.
+
+- La edad, el género masculino y la focalidad multifocal presentaron asociaciones estadísticamente significativas después del ajuste.
+
+- La focalidad multifocal presentó el mayor OR ajustado entre las variables categóricas incluidas en el modelo.
+
+- Los resultados permiten identificar asociaciones estadísticas, pero no establecer relaciones de causalidad.
