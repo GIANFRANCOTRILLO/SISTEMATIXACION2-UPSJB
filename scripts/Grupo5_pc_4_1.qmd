@@ -1,11 +1,7 @@
 ---
 title: "Análisis de conglomerados en pacientes con tiroides"
 author:
-  - "ANGELO JEREMY HUAMANI HERNANDEZ"
-  - "ANYELI MARIA PERALTA REYES"
-  - "HUMBERTO MITCHEL BARDALES JORGES"
-  - "KAREM JULLIET SANDOVAL ROJAS"
-  - "MIRYAM AIDDE PALOMINO RAMIREZ"
+
 format: html
 editor: visual
 
